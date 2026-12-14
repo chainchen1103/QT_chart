@@ -27,7 +27,7 @@ pub fn load(dir: &Path) -> Prefs {
 /// Back to the defaults (清除所有資料).
 pub fn remove(dir: &Path) -> Result<(), String> {
     match std::fs::remove_file(dir.join(FILE)) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("刪不掉 {FILE}：{e}")),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("無法刪除 {FILE}：{e}")),
         _ => Ok(()),
     }
 }

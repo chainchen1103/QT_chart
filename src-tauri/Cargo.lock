@@ -3015,7 +3015,7 @@ dependencies = [
 
 [[package]]
 name = "qtchart"
-version = "0.1.15+2"
+version = "0.1.16"
 dependencies = [
  "argon2",
  "base64 0.22.1",
