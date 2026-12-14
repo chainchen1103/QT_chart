@@ -1,4 +1,4 @@
-// The left bar: cursor, lines and channels (with a menu of kinds), Fib, rectangle, position (with its settings), the
+// The left bar: cursor, lines and channels (with a menu of kinds), Fib, rectangle, fixed range volume profile, position (with its settings), the
 // ruler, magnet (with its settings), Fib levels, the lock (no drawing added, changed or deleted while it is on),
 // and "delete all drawings" (press twice), for the chart in use. Also the settings window a drawing opens on
 // double-click or right-click (only to look and set its alert while the drawings are locked).
@@ -51,6 +51,7 @@ export class Tools {
     $("tool-cursor").classList.toggle("active", tool === "cursor");
     $("tool-fib").classList.toggle("active", tool === "fib");
     $("tool-rect").classList.toggle("active", tool === "rect");
+    $("tool-vp").classList.toggle("active", tool === "vp");
     $("tool-position").classList.toggle("active", tool === "position");
     $("tool-measure").classList.toggle("active", tool === "measure");
     const isLine = LINE_TOOLS.includes(tool);
@@ -115,7 +116,7 @@ export class Tools {
       },
       remove: () => drawings.remove(d.id),
       locked,
-    }, alert);
+    }, d.kind === "vp" ? undefined : alert); // nothing on a volume profile to alert on
   }
 
   private setup() {
@@ -135,6 +136,8 @@ export class Tools {
     $("tool-fib").onclick = toggle("fib");
     $("tool-rect").innerHTML = ICONS.rect;
     $("tool-rect").onclick = toggle("rect");
+    $("tool-vp").innerHTML = ICONS.vp;
+    $("tool-vp").onclick = toggle("vp");
     $("tool-position").innerHTML = ICONS.position;
     $("tool-position").onclick = toggle("position");
     $("tool-measure").onclick = toggle("measure");

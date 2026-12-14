@@ -67,6 +67,7 @@ export const REPEAT_TEXT: Record<Repeat, string> = { once: "只提醒一次", ev
 /** The conditions that make sense for a price, a kind of drawing or an indicator line. */
 export function condsFor(kind: "price" | "indicator" | DrawKind): AlertCond[] {
   if (kind === "rect") return ["enter", "exit"];
+  if (kind === "vp") return []; // a volume profile has nothing to alert on
   if (kind === "channel" || kind === "regression" || kind === "flat" || kind === "disjoint") return ["exit", "enter", "touch", "up", "down"];
   if (kind === "vline") return ["time"];
   if (kind === "position") return ["trade"];

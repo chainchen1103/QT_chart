@@ -12,6 +12,8 @@ import { SPEEDS } from "../chart/replay.ts";
 import { loadDrawings } from "../settings/store.ts";
 import {
   CHANNEL_DEV,
+  VP_LIMITS,
+  DEFAULT_VP_STYLE,
   cleanAppearance,
   cleanBars,
   cleanDrawings,
@@ -48,6 +50,7 @@ import {
   type PineScript,
   type PositionDrawing,
   type RectStyle,
+  type VpStyle,
 } from "../settings/model.ts";
 import { cleanOptions } from "../alerts/model.ts";
 import { ArgError, bool, data, normalizeTf, num, obj, oneOf, points, str, text, type Args, type ToolResult } from "./model.ts";
@@ -58,7 +61,7 @@ const KINDS = Object.keys(TOOL_INFO) as DrawKind[];
 const EDIT = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
 const DELETE = { readOnlyHint: false, destructiveHint: true, openWorldHint: false } as const;
 
-const STYLE = S.obj("Look. Lines: color, width (1 to 4), dash (solid, dash, dot). Rectangles: color (border), fill, transparency (0 solid to 100 clear), extend (to the right). Channels: color, width, dash, fill, transparency, middle (middle line), extend_left, extend_right; regression also std_dev (0.1 to 10) and pearson.", {
+const STYLE = S.obj("Look. Lines: color, width (1 to 4), dash (solid, dash, dot). Rectangles: color (border), fill, transparency (0 solid to 100 clear), extend (to the right). Channels: color, width, dash, fill, transparency, middle (middle line), extend_left, extend_right; regression also std_dev (0.1 to 10) and pearson. Volume profiles (vp): rows, value_area, profile_width, right.", {
   color: COLOR,
   width: S.int("Line width, 1 to 4.", { minimum: 1, maximum: 4 }),
   dash: S.oneOf(["solid", "dash", "dot"], "Line style."),
@@ -70,6 +73,10 @@ const STYLE = S.obj("Look. Lines: color, width (1 to 4), dash (solid, dash, dot)
   extend_right: S.bool("Channel: run on to the right."),
   std_dev: S.num("Regression: outer lines this many standard deviations away.", { minimum: 0.1, maximum: 10 }),
   pearson: S.bool("Regression: show Pearson's R."),
+  rows: S.int("Volume profile: price rows, 5 to 200.", { minimum: VP_LIMITS.rows.min, maximum: VP_LIMITS.rows.max }),
+  value_area: S.int("Volume profile: value area, % of the volume, 10 to 100.", { minimum: VP_LIMITS.va.min, maximum: VP_LIMITS.va.max }),
+  profile_width: S.int("Volume profile: the longest row, % of the range's width, 5 to 100.", { minimum: VP_LIMITS.width.min, maximum: VP_LIMITS.width.max }),
+  right: S.bool("Volume profile: rows grow from the range's right end."),
 });
 
 const POSITION_FIELDS = {
@@ -224,7 +231,7 @@ export function writeTools(app: McpApp): Tool[] {
       name: "add_drawing",
       title: "Draw",
       description:
-        "Draw on a symbol (it shows on every chart of the symbol; the user can undo it with 還原 or Ctrl+Z). Points by kind: hline, hray (to the right), vline, cross: 1 point. trend, ray, extended (both ways), info, angle, fib, rect, regression: 2 points. channel (parallel), flat (flat top / bottom), disjoint: 2 points for the first line plus second_line_price, the second line's price at the first point's time. position (a planned trade, sized from the risk settings; place_order sends it to OKX): entry, stop_loss, take_profit instead of points.",
+        "Draw on a symbol (it shows on every chart of the symbol; the user can undo it with 還原 or Ctrl+Z). Points by kind: hline, hray (to the right), vline, cross: 1 point. trend, ray, extended (both ways), info, angle, fib, rect, regression: 2 points. vp (fixed range volume profile of the bars between the 2 points' times; their prices don't matter): 2 points. channel (parallel), flat (flat top / bottom), disjoint: 2 points for the first line plus second_line_price, the second line's price at the first point's time. position (a planned trade, sized from the risk settings; place_order sends it to OKX): entry, stop_loss, take_profit instead of points.",
       level: "write",
       drawings: true,
       input: {
@@ -494,7 +501,22 @@ function styled<T extends LineStyle | RectStyle | ChannelStyle>(base: T, s: Args
   return out as T;
 }
 
-function defaultStyle(app: McpApp, kind: Exclude<DrawKind, "fib" | "position">): LineStyle | RectStyle | ChannelStyle {
+/** A volume profile's look an app asked for on top of `base`. */
+function vpStyled(base: VpStyle, s: Args | undefined): VpStyle {
+  if (!s) return base;
+  const out = { ...base };
+  const rows = num(s, "rows", { optional: true, int: true, min: VP_LIMITS.rows.min, max: VP_LIMITS.rows.max });
+  const va = num(s, "value_area", { optional: true, int: true, min: VP_LIMITS.va.min, max: VP_LIMITS.va.max });
+  const width = num(s, "profile_width", { optional: true, int: true, min: VP_LIMITS.width.min, max: VP_LIMITS.width.max });
+  const right = bool(s, "right");
+  if (rows != null) out.rows = rows;
+  if (va != null) out.va = va;
+  if (width != null) out.width = width;
+  if (right != null) out.right = right;
+  return out;
+}
+
+function defaultStyle(app: McpApp, kind: Exclude<DrawKind, "fib" | "position" | "vp">): LineStyle | RectStyle | ChannelStyle {
   const styles = app.settings.drawStyles.get();
   if (kind === "rect") return styles.rect ?? DEFAULT_RECT_STYLE;
   if (isChannel(kind)) return styles[kind] ?? defaultChannelStyle(kind);
@@ -516,6 +538,7 @@ function drawingFrom(app: McpApp, kind: Exclude<DrawKind, "position">, a: Args):
   const id = newId(kind);
   let raw: Record<string, unknown>;
   if (kind === "fib") raw = { id, kind, a: A, b: B };
+  else if (kind === "vp") raw = { id, kind, a: A, b: B, style: vpStyled(app.settings.drawStyles.get().vp ?? DEFAULT_VP_STYLE, obj(a, "style")) };
   else {
     const style = styled(defaultStyle(app, kind), obj(a, "style"), kind);
     raw = { id, kind, a: A, b: B, style };
@@ -543,7 +566,10 @@ function drawingChanged(d: Exclude<Drawing, PositionDrawing>, a: Args): Drawing 
     if (isChannel(d.kind)) raw.c = { t: A.t, p: d.kind === "regression" ? A.p : (raw.c as { p: number }).p };
   }
   if (a.second_line_price != null && isChannel(d.kind) && d.kind !== "regression") raw.c = { t: (raw.a as { t: number }).t, p: num(a, "second_line_price", { min: 0 }) };
-  if (a.style != null && d.kind !== "fib") raw.style = styled(d.style, obj(a, "style"), d.kind);
+  if (a.style != null) {
+    if (d.kind === "vp") raw.style = vpStyled(d.style, obj(a, "style"));
+    else if (d.kind !== "fib") raw.style = styled(d.style, obj(a, "style"), d.kind);
+  }
   return checked(raw, d.kind);
 }
 

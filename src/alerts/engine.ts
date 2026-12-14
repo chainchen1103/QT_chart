@@ -101,6 +101,8 @@ export function shapeAt(
       return d.a.t === d.b.t ? null : one(lineAt(d.a, d.b, t));
     case "rect":
       return now < first ? null : { type: "box", top: Math.max(d.a.p, d.b.p), bottom: Math.min(d.a.p, d.b.p) };
+    case "vp":
+      return null;
     case "fib": {
       if (now < first) return null;
       const levels = fib.levels

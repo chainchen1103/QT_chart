@@ -1,4 +1,5 @@
-// Painting the drawings: fills under the candles (Fib bands, rectangles, position zones), and lines, labels and
+// Painting the drawings: fills under the candles (Fib bands, rectangles, position zones, volume profile rows), and
+// lines, labels and
 // handles over them. Pure drawing from the geometry in geo.ts; nothing here changes any state. The labels are
 // planned when the views update (labelPlans: what each drawing writes and the places it may go), get their
 // places among all the chart's labels (LabelSpace), and are painted there; the handles of the drawing being
@@ -105,6 +106,8 @@ export function paintUnder(target: CanvasRenderingTarget2D, geo: readonly Geo[],
           ctx.fillStyle = hexToRgba(ps.loss, alpha);
           ctx.fillRect(x0, Math.min(e, sl), x1 - x0, Math.abs(sl - e));
         }
+      } else if (d.kind === "vp" && g.vp) {
+        paintRows(ctx, g, hr, vr);
       } else if (d.kind === "rect") {
         const s = d.style;
         if (s.transparency >= 100) continue;
@@ -246,6 +249,28 @@ export function paintOver(
           }
           break;
         }
+        case "vp": {
+          const v = g.vp;
+          if (!v) break;
+          const s = d.style;
+          const right = s.extendPoc ? W : v.x1 * hr;
+          if (s.showVa && v.rows.length) {
+            for (const e of [v.vah, v.val]) {
+              if (e) path([[v.x0 * hr, crisp(e.y * vr, 1)], [v.x1 * hr, crisp(e.y * vr, 1)]], { color: hexToRgba(s.up, 0.6), width: 1, dash: "dot" });
+            }
+          }
+          if (s.showPoc && v.poc) path([[v.x0 * hr, crisp(v.poc.y * vr, 2)], [right, crisp(v.poc.y * vr, 2)]], { color: s.poc, width: 2, dash: "solid" });
+          if (g.active) {
+            // its range, while it is selected or placed
+            const lw = Math.max(1, Math.round(hr));
+            const x0 = crisp(v.x0 * hr, lw);
+            const x1 = crisp(v.x1 * hr, lw);
+            const y0 = crisp(v.top * vr, lw);
+            const y1 = crisp(v.bottom * vr, lw);
+            path([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], { color: hexToRgba(ACCENT, 0.7), width: 1, dash: "dash" });
+          }
+          break;
+        }
         case "rect": {
           const s = d.style;
           const lw = Math.max(1, Math.round(s.width * hr));
@@ -301,6 +326,35 @@ export function paintOver(
     }
   });
   return spots;
+}
+
+/** A volume profile's rows: the rising bars' part, then the falling bars', from the end its rows grow from. The value
+ *  area's rows are drawn stronger. */
+function paintRows(ctx: CanvasRenderingContext2D, g: Geo, hr: number, vr: number) {
+  const v = g.vp;
+  if (!v || g.d.kind !== "vp") return;
+  const s = g.d.style;
+  const base = 1 - s.transparency / 100;
+  const strong = Math.min(1, base + 0.35);
+  for (const r of v.rows) {
+    const y0 = Math.round(r.y0 * vr);
+    const y1 = Math.round(r.y1 * vr);
+    const gap = y1 - y0 > 3 ? 1 : 0; // a hairline between rows, when they are tall enough
+    const h = Math.max(1, y1 - y0 - gap);
+    const alpha = !s.showVa || r.inVa ? strong : base;
+    const up = Math.round(r.up * hr);
+    const down = Math.round(r.down * hr);
+    const start = Math.round((v.right ? v.x1 : v.x0) * hr);
+    const dir = v.right ? -1 : 1;
+    if (up > 0) {
+      ctx.fillStyle = hexToRgba(s.up, alpha);
+      ctx.fillRect(dir > 0 ? start : start - up, y0, up, h);
+    }
+    if (down > 0) {
+      ctx.fillStyle = hexToRgba(s.down, alpha);
+      ctx.fillRect(dir > 0 ? start + up : start - up - down, y0, down, h);
+    }
+  }
 }
 
 function fibLines(ctx: CanvasRenderingContext2D, g: Geo, hr: number, vr: number) {

@@ -4,6 +4,7 @@
 import { getCandles } from "../core/api.ts";
 import { keysWith } from "../core/storage.ts";
 import { fibPrice, posDir } from "../drawings/geometry.ts";
+import { rowPrice, volumeProfile } from "../drawings/vp.ts";
 import { activeCell, LAYOUTS } from "../layout/model.ts";
 import { loadCached } from "../indicators/pine/host.ts";
 import type { ChartPane } from "../chart/pane.ts";
@@ -340,6 +341,15 @@ export function drawingOut(app: McpApp, instId: string, d: Drawing, pane?: Chart
     }
     case "rect":
       return { ...base, points: [pt(d.a), pt(d.b)], top: Math.max(d.a.p, d.b.p), bottom: Math.min(d.a.p, d.b.p), style: d.style, ...withAlert };
+    case "vp": {
+      // its POC and value area on the bars of a chart that shows the symbol, when one does
+      const bars = (pane ?? chartsOf(app, instId).find((p) => p.feed.current))?.feed.bars ?? [];
+      const p = volumeProfile(bars, d.a.t, d.b.t, d.style.rows, d.style.va);
+      const profile = p
+        ? { bars: p.bars, low: p.lo, high: p.hi, poc: rowPrice(p, p.poc), valueAreaHigh: p.lo + (p.vaHi + 1) * p.step, valueAreaLow: p.lo + p.vaLo * p.step, volume: p.total }
+        : null;
+      return { ...base, points: [pt(d.a), pt(d.b)], style: d.style, profile };
+    }
     case "position":
       return { ...base, ...positionOut(app, instId, d, pane), ...withAlert };
     case "channel":

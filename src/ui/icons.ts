@@ -33,5 +33,7 @@ export const ICONS: Record<DrawKind, string> = {
   // the second line mirrors the first: they open apart
   disjoint: svg(`<path d="M2.5 8.5 17.5 3M2.5 12 17.5 17.5"/>${dot(2.5, 8.5)}${dot(17.5, 3)}${dot(2.5, 12)}`),
   rect: svg(`<rect x="4" y="5" width="12" height="10"/>${dot(4, 5)}${dot(16, 15)}`),
+  // rows of a volume profile against the range's left edge, the longest one the POC
+  vp: svg(`<path d="M3 2.5v15"/><path d="M3 5h5M3 8h9M3 11h14M3 14h7"/>`),
   position: svg(`<rect x="4" y="3" width="12" height="14" rx="1"/><path d="M4 11h12"/><path d="M7.5 7.5 10 5l2.5 2.5"/>${dot(4, 11)}`),
 };

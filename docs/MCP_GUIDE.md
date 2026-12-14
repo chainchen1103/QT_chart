@@ -360,6 +360,7 @@ args = ["--mcp-stdio"]
   | `angle` | 2 | 趨勢角度 |
   | `fib` | 2 | Fib 回撤，第一點是 1，第二點是 0 |
   | `rect` | 2 | 矩形，兩個對角 |
+  | `vp` | 2 | 範圍成交量分布，兩點的時間是範圍，價格不影響。讀取時附 POC 和價值區上下緣 |
   | `regression` | 2 | 迴歸趨勢，用起點到終點的收盤價擬合 |
   | `channel` | 2 + `second_line_price` | 平行通道 |
   | `flat` | 2 + `second_line_price` | 平頂或平底 |

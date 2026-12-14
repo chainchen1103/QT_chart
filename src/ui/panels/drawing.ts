@@ -12,6 +12,8 @@ import {
   type LineStyle,
   type RectDrawing,
   type RectStyle,
+  type VpDrawing,
+  type VpStyle,
   CHANNEL_DEV,
   clone,
   DASHES,
@@ -20,6 +22,7 @@ import {
   LINE_WIDTHS,
   MAX_CHANNEL_LEVELS,
   TOOL_INFO,
+  VP_LIMITS,
 } from "../../settings/model.ts";
 import { ICONS } from "../icons.ts";
 import { checkbox, colorInput, el, flagBad, keycaps, labelled, lbl, numInput, textButton } from "../dom.ts";
@@ -86,8 +89,8 @@ function fillRow(fill: string, transparency: number, apply: (p: { fill?: string;
 export function openDrawingStyle(
   x: number,
   y: number,
-  d: LineDrawing | ChannelDrawing | RectDrawing,
-  cb: { set: (s: LineStyle | RectStyle | ChannelStyle) => void; remove: () => void; locked?: boolean },
+  d: LineDrawing | ChannelDrawing | RectDrawing | VpDrawing,
+  cb: { set: (s: LineStyle | RectStyle | ChannelStyle | VpStyle) => void; remove: () => void; locked?: boolean },
   extra?: Render,
 ) {
   // a channel's style as it is now, across redraws of the window (it changes with each pick)
@@ -100,6 +103,8 @@ export function openDrawingStyle(
         cs = v;
         cb.set(v);
       });
+    } else if (d.kind === "vp") {
+      vpRows(body, d.style, cb.set);
     } else if (d.kind === "rect") {
       let s: RectStyle = { ...d.style };
       const apply = (p: Partial<RectStyle>) => {
@@ -144,6 +149,58 @@ export function openDrawingStyle(
     );
     outer.append(foot);
   });
+}
+
+/** A volume profile's settings: rows, value area, width and side of the rows, colors, the POC line. */
+function vpRows(body: HTMLElement, style: VpStyle, set: (s: VpStyle) => void) {
+  let s: VpStyle = { ...style };
+  const apply = (p: Partial<VpStyle>) => {
+    s = { ...s, ...p };
+    set(s);
+  };
+  body.append(el("div", "pop-note", "每根 K 線的量平均分到它的高低點之間"));
+  const nums = el("div", "pop-row");
+  nums.append(
+    lbl("列數"),
+    numInput(s.rows, VP_LIMITS.rows, { title: "價格分成幾列", width: 56 }, (v) => apply({ rows: v })),
+    lbl("價值區"),
+    numInput(s.va, VP_LIMITS.va, { title: "POC 周圍占總量多少 %", width: 50 }, (v) => apply({ va: v })),
+    lbl("%"),
+  );
+  const look = el("div", "pop-row");
+  look.append(
+    lbl("寬度"),
+    numInput(s.width, VP_LIMITS.width, { title: "最長那列占範圍寬度的 %", width: 50 }, (v) => apply({ width: v })),
+    lbl("%"),
+    labelled(checkbox(s.right, "", (v) => apply({ right: v })), "從右邊長出"),
+  );
+  const colors = el("div", "pop-row");
+  const range = el("input");
+  range.type = "range";
+  range.min = "0";
+  range.max = "100";
+  range.step = "5";
+  range.value = String(s.transparency);
+  const pct = el("span", "pop-lbl", `${s.transparency}%`);
+  range.oninput = () => {
+    pct.textContent = `${range.value}%`;
+    apply({ transparency: Number(range.value) });
+  };
+  colors.append(
+    lbl("上漲量"), colorInput(s.up, (v) => apply({ up: v }), "收漲 K 線的量"),
+    lbl("下跌量"), colorInput(s.down, (v) => apply({ down: v }), "收跌 K 線的量"),
+  );
+  const fade = el("div", "pop-row");
+  fade.append(lbl("價值區外透明度"), range, pct);
+  const poc = el("div", "pop-grid");
+  poc.append(
+    labelled(checkbox(s.showPoc, "", (v) => apply({ showPoc: v })), "POC 線"),
+    labelled(checkbox(s.extendPoc, "", (v) => apply({ extendPoc: v })), "POC 向右延伸"),
+    labelled(checkbox(s.showVa, "", (v) => apply({ showVa: v })), "標出價值區"),
+  );
+  const pocColor = el("div", "pop-row");
+  pocColor.append(lbl("POC 顏色"), colorInput(s.poc, (v) => apply({ poc: v }), "POC 線顏色"));
+  body.append(nums, look, colors, fade, poc, pocColor);
 }
 
 /** A drawing's own settings while the drawings are locked: shown, but nothing in it can be changed. */

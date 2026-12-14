@@ -56,11 +56,22 @@ export type MagnetSettings = { on: boolean; holdKey: MagnetKey };
 export type LineKind = "trend" | "ray" | "info" | "extended" | "angle" | "hline" | "hray" | "vline" | "cross";
 /** Channels: two lines with the space between them filled (see ChannelDrawing). */
 export type ChannelKind = "channel" | "regression" | "flat" | "disjoint";
-export type DrawKind = "fib" | LineKind | ChannelKind | "rect" | "position";
+export type DrawKind = "fib" | LineKind | ChannelKind | "rect" | "vp" | "position";
 export type Dash = "solid" | "dash" | "dot";
 export type LineStyle = { color: string; width: number; dash: Dash };
 /** `transparency` of the fill: 0 = solid, 100 = fully clear. */
 export type RectStyle = { border: string; width: number; dash: Dash; fill: string; transparency: number; extend: boolean };
+/**
+ * How a fixed range volume profile looks. `rows`: price rows from the lowest low to the highest high of its bars;
+ * `va`: the value area, % of the volume around the POC; `width`: the longest row, % of the range's width;
+ * `up` / `down`: volume of rising / falling bars; `transparency` of the rows outside the value area (those inside
+ * are drawn stronger); `right`: rows grow from the range's right end; `extendPoc`: the POC line runs on to the
+ * right edge.
+ */
+export type VpStyle = {
+  rows: number; va: number; width: number; up: string; down: string; transparency: number;
+  poc: string; showPoc: boolean; showVa: boolean; right: boolean; extendPoc: boolean;
+};
 /** A line in proportion to a channel's width, counted up from its lower line: 0.5 halfway, 1 on the upper line,
  *  −1 one width under the lower line. */
 export type ChannelLevel = { value: number; on: boolean };
@@ -91,6 +102,8 @@ export type ChannelDrawing = {
   fit?: { sd: number; r: number };
 };
 export type RectDrawing = { id: string; kind: "rect"; a: Anchor; b: Anchor; style: RectStyle };
+/** A fixed range volume profile of the bars from a.t to b.t (the points' prices only place its handles). */
+export type VpDrawing = { id: string; kind: "vp"; a: Anchor; b: Anchor; style: VpStyle };
 /**
  * A trade: a = entry (bar time, price); b.p = stop-loss price, b.t = where the box ends; target = take-profit.
  * capital null = start with what the previous position ended with (or the default capital).
@@ -136,7 +149,7 @@ export type OkxPos = {
   noSl: boolean; noTp: boolean;
   closed?: OkxClosed;
 };
-export type Drawing = FibDrawing | LineDrawing | ChannelDrawing | RectDrawing | PositionDrawing;
+export type Drawing = FibDrawing | LineDrawing | ChannelDrawing | RectDrawing | VpDrawing | PositionDrawing;
 
 /** Name, shortcut and number of points of each drawing tool. */
 export const TOOL_INFO: Record<DrawKind, { name: string; key: string; points: 1 | 2 | 3 }> = {
@@ -155,6 +168,7 @@ export const TOOL_INFO: Record<DrawKind, { name: string; key: string; points: 1 
   flat: { name: "平頂/平底", key: "", points: 3 },
   disjoint: { name: "不相交通道", key: "", points: 3 },
   rect: { name: "矩形", key: "Alt+Shift+R", points: 2 },
+  vp: { name: "範圍成交量分布", key: "Alt+Shift+V", points: 2 },
   position: { name: "倉位", key: "Alt+P", points: 3 },
 };
 
@@ -222,7 +236,12 @@ export const DEFAULT_LINE_STYLE: LineStyle = { color: "#2962ff", width: 2, dash:
 export const DEFAULT_RECT_STYLE: RectStyle = {
   border: "#9c27b0", width: 1, dash: "solid", fill: "#9c27b0", transparency: 80, extend: false,
 };
-export type DrawStyles = Partial<Record<LineKind, LineStyle>> & Partial<Record<ChannelKind, ChannelStyle>> & { rect?: RectStyle };
+export const DEFAULT_VP_STYLE: VpStyle = {
+  rows: 24, va: 70, width: 30, up: "#2196f3", down: "#fbc02d", transparency: 70,
+  poc: "#ff5252", showPoc: true, showVa: true, right: false, extendPoc: false,
+};
+export const VP_LIMITS = { rows: { min: 5, max: 200 }, va: { min: 10, max: 100 }, width: { min: 5, max: 100 } };
+export type DrawStyles = Partial<Record<LineKind, LineStyle>> & Partial<Record<ChannelKind, ChannelStyle>> & { rect?: RectStyle; vp?: VpStyle };
 
 export const MAX_MAS = 10;
 export const MAX_ZONE_SETS = 4;
@@ -445,6 +464,24 @@ export function cleanRectStyle(raw: unknown): RectStyle {
     extend: r.extend === true,
   };
 }
+export function cleanVpStyle(raw: unknown): VpStyle {
+  const r = isObj(raw) ? raw : {};
+  const d = DEFAULT_VP_STYLE;
+  const flag = (v: unknown, f: boolean) => (typeof v === "boolean" ? v : f);
+  return {
+    rows: Math.round(num(r.rows, VP_LIMITS.rows, d.rows)),
+    va: Math.round(num(r.va, VP_LIMITS.va, d.va)),
+    width: Math.round(num(r.width, VP_LIMITS.width, d.width)),
+    up: isColor(r.up) ? r.up : d.up,
+    down: isColor(r.down) ? r.down : d.down,
+    transparency: num(r.transparency, { min: 0, max: 100 }, d.transparency),
+    poc: isColor(r.poc) ? r.poc : d.poc,
+    showPoc: flag(r.showPoc, d.showPoc),
+    showVa: flag(r.showVa, d.showVa),
+    right: r.right === true,
+    extendPoc: r.extendPoc === true,
+  };
+}
 export function cleanChannelStyle(raw: unknown, kind: ChannelKind): ChannelStyle {
   const r = isObj(raw) ? raw : {};
   const d = defaultChannelStyle(kind);
@@ -491,6 +528,7 @@ export function cleanDrawings(raw: unknown): Drawing[] {
     if (out.some((x) => x.id === id)) id = newId(kind);
     if (kind === "fib") out.push({ id, kind, a, b });
     else if (kind === "rect") out.push({ id, kind, a, b, style: cleanRectStyle(d.style) });
+    else if (kind === "vp") out.push({ id, kind, a, b, style: cleanVpStyle(d.style) });
     else if (kind === "position") {
       if (!isNum(d.target) || (b.p === a.p && d.dir !== 1 && d.dir !== -1)) continue;
       const def = DEFAULT_POSITION;
@@ -587,6 +625,7 @@ export function cleanDrawStyles(raw: unknown): DrawStyles {
   for (const k of LINE_KINDS) if (isObj(r[k])) out[k] = cleanLineStyle(r[k]);
   for (const k of CHANNEL_KINDS) if (isObj(r[k])) out[k] = cleanChannelStyle(r[k], k);
   if (isObj(r.rect)) out.rect = cleanRectStyle(r.rect);
+  if (isObj(r.vp)) out.vp = cleanVpStyle(r.vp);
   return out;
 }
 

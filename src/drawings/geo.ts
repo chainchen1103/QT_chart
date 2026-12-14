@@ -1,12 +1,13 @@
 // Where each drawing is on screen (from its stored points), and what the mouse is over. No chart objects:
 // a Projector turns times and prices into pixels, so this works the same for any chart and can be tested.
 
-import type { ChannelDrawing, Drawing, FibSettings } from "../settings/model.ts";
+import type { ChannelDrawing, Drawing, FibSettings, VpDrawing } from "../settings/model.ts";
 import {
   bandLines, distToLine, distToRay, distToSegment, fibPrice, fmtLevel, lowerUpper, rLevels, secondLine, widthLine,
   type Anchor, type Fit, type Line2,
 } from "./geometry.ts";
 import type { PositionResult } from "./trade.ts";
+import type { Profile } from "./vp.ts";
 
 /** c, d: a channel's second line at its first and second point's time. */
 export type Part = "a" | "b" | "c" | "d" | "c2" | "c3" | "stop" | "target" | "edge" | "body";
@@ -27,6 +28,18 @@ export type ChannelGeo = {
   /** A regression trend's Pearson's R (undefined: never fitted). */
   r?: number;
 };
+/** A volume profile on screen: its range (x0 < x1; top < bottom are the highest high and lowest low), its rows from
+ *  the bottom (y0 < y1, and how long the rising and falling bars' parts are drawn, px), and its POC and value area
+ *  edges. No rows while the chart has no bars in its range. */
+export type VpGeo = {
+  x0: number; x1: number; top: number; bottom: number;
+  rows: { y0: number; y1: number; up: number; down: number; inVa: boolean }[];
+  /** The rows grow from the left end of the range, or from the right one. */
+  right: boolean;
+  poc: { y: number; price: number } | null;
+  vah: { y: number; price: number } | null;
+  val: { y: number; price: number } | null;
+};
 export type Geo = {
   d: Drawing;
   ax: number;
@@ -38,6 +51,7 @@ export type Geo = {
   active: boolean;
   fib?: { xl: number; xr: number; levels: LevelGeo[] };
   ch?: ChannelGeo;
+  vp?: VpGeo;
   pos?: {
     x0: number; x1: number; entryY: number; stopY: number; targetY: number;
     levels: { k: number; price: number; y: number }[];
@@ -69,6 +83,8 @@ export type GeoOptions = {
   active(d: Drawing): boolean;
   /** A regression trend fitted to the chart's bars (null: they don't reach back to it; what it keeps is used). */
   fit?(d: ChannelDrawing): Fit | null;
+  /** A volume profile of the chart's bars (null: none in its range). */
+  profile?(d: VpDrawing): Profile | null;
   /** A channel being placed whose second line isn't placed yet: only its first line shows. */
   firstOnly?: string | null;
 };
@@ -173,6 +189,12 @@ export function computeGeo(items: readonly Drawing[], pr: Projector, o: GeoOptio
       case "rect":
         g.handles = [A, B, { x: ax, y: by, part: "c2" }, { x: bx, y: ay, part: "c3" }];
         break;
+      case "vp": {
+        g.vp = vpGeo(d, o.profile?.(d) ?? null, pr, ax, ay, bx, by);
+        const mid = (g.vp.top + g.vp.bottom) / 2;
+        g.handles = [{ x: ax, y: mid, part: "a" }, { x: bx, y: mid, part: "b" }];
+        break;
+      }
       case "position": {
         const targetY = pr.y(d.target);
         if (targetY == null) continue;
@@ -236,6 +258,40 @@ export function computeGeo(items: readonly Drawing[], pr: Projector, o: GeoOptio
   return out;
 }
 
+/** A volume profile's rows on screen: the longest as wide as `style.width` % of its range. Without a profile (no
+ *  bars there yet), just its range between its points' prices. */
+function vpGeo(d: VpDrawing, p: Profile | null, pr: Projector, ax: number, ay: number, bx: number, by: number): VpGeo {
+  const x0 = Math.min(ax, bx);
+  const x1 = Math.max(ax, bx);
+  const s = d.style;
+  const none: VpGeo = { x0, x1, top: Math.min(ay, by), bottom: Math.max(ay, by), rows: [], right: s.right, poc: null, vah: null, val: null };
+  if (!p) return none;
+  const top = pr.y(p.hi);
+  const bottom = pr.y(p.lo);
+  if (top == null || bottom == null) return none;
+  let most = 0;
+  for (let k = 0; k < p.up.length; k++) most = Math.max(most, p.up[k] + p.down[k]);
+  const full = ((x1 - x0) * s.width) / 100;
+  const rows: VpGeo["rows"] = [];
+  for (let k = 0; k < p.up.length; k++) {
+    const yb = pr.y(p.lo + k * p.step);
+    const yt = pr.y(p.lo + (k + 1) * p.step);
+    if (yb == null || yt == null) continue;
+    const f = most > 0 ? full / most : 0;
+    rows.push({ y0: Math.min(yt, yb), y1: Math.max(yt, yb), up: p.up[k] * f, down: p.down[k] * f, inVa: k >= p.vaLo && k <= p.vaHi });
+  }
+  const at = (price: number) => {
+    const y = pr.y(price);
+    return y == null ? null : { y, price };
+  };
+  return {
+    x0, x1, top: Math.min(top, bottom), bottom: Math.max(top, bottom), rows, right: s.right,
+    poc: at(p.lo + (p.poc + 0.5) * p.step),
+    vah: at(p.lo + (p.vaHi + 1) * p.step),
+    val: at(p.lo + p.vaLo * p.step),
+  };
+}
+
 /** Where (x, y) is on the drawing itself (not a handle): on one of its lines (a border, a level, the entry), inside
  *  a shape it fills, or off it. `paneWidth` is where rectangles extended to the right end. */
 export function bodyPart(g: Geo, x: number, y: number, paneWidth: number): "line" | "inside" | null {
@@ -274,6 +330,19 @@ export function bodyPart(g: Geo, x: number, y: number, paneWidth: number): "line
       if (x < p.x0 - LINE_HIT || x > p.x1 + LINE_HIT || y < top - LINE_HIT || y > bottom + LINE_HIT) return null;
       const near = Math.abs(x - p.x0) <= LINE_HIT || Math.abs(x - p.x1) <= LINE_HIT || ys.some((v) => Math.abs(y - v) <= LINE_HIT);
       return near ? "line" : "inside";
+    }
+    case "vp": {
+      const v = g.vp;
+      if (!v) return null;
+      if (x < v.x0 - LINE_HIT || x > v.x1 + LINE_HIT || y < v.top - LINE_HIT || y > v.bottom + LINE_HIT) return null;
+      if (v.poc && Math.abs(y - v.poc.y) <= LINE_HIT) return "line";
+      for (const r of v.rows) {
+        if (y < r.y0 || y > r.y1) continue;
+        const len = r.up + r.down;
+        const on = v.right ? x >= v.x1 - len : x <= v.x0 + len;
+        return on ? "line" : "inside";
+      }
+      return "inside";
     }
     case "rect": {
       const x0 = Math.min(ax, bx);

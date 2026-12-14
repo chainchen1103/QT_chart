@@ -20,7 +20,7 @@ import type { IndKind } from "../settings/indicators.ts";
 import { openIndicatorSettings, type IndicatorDeps } from "../ui/indicators.ts";
 import { PineHost } from "../indicators/pine/host.ts";
 import type { Cell } from "../layout/model.ts";
-import { DEFAULT_APPEARANCE, DEFAULT_LINE_STYLE, DEFAULT_RECT_STYLE, defaultChannelStyle, isChannel, type Drawing } from "../settings/model.ts";
+import { DEFAULT_APPEARANCE, DEFAULT_LINE_STYLE, DEFAULT_RECT_STYLE, DEFAULT_VP_STYLE, defaultChannelStyle, isChannel, type Drawing } from "../settings/model.ts";
 import { loadDrawings, saveDrawings, type Settings } from "../settings/store.ts";
 import { el } from "../ui/dom.ts";
 import { PaneMenus } from "../ui/menus.ts";
@@ -276,6 +276,7 @@ export class ChartPane {
       styleFor: (k) => {
         const styles = settings.drawStyles.get();
         if (k === "rect") return styles.rect ?? DEFAULT_RECT_STYLE;
+        if (k === "vp") return styles.vp ?? DEFAULT_VP_STYLE;
         if (isChannel(k)) return styles[k] ?? defaultChannelStyle(k);
         return styles[k] ?? DEFAULT_LINE_STYLE;
       },

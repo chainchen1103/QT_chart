@@ -54,8 +54,12 @@ import {
   type PositionDrawing,
   type PositionOrder,
   type PositionSettings,
+  type LineKind,
   type RectStyle,
+  type VpDrawing,
+  type VpStyle,
 } from "../settings/model.ts";
+import { volumeProfile, type Profile } from "./vp.ts";
 
 /** "measure": the ruler (a measurement, not a drawing: nothing is kept). */
 export type Tool = "cursor" | "measure" | DrawKind;
@@ -97,7 +101,7 @@ export type DrawingHost = {
   /** That button was clicked, at screen point (x, y). */
   orderClicked(d: PositionDrawing, x: number, y: number): void;
   /** The style a new drawing of this kind starts with. */
-  styleFor(kind: Exclude<DrawKind, "fib" | "position">): LineStyle | RectStyle | ChannelStyle;
+  styleFor(kind: Exclude<DrawKind, "fib" | "position">): LineStyle | RectStyle | ChannelStyle | VpStyle;
   /** The list changed (added, moved, restyled, deleted): save it. `step`, for undo: the name of a change that
    *  goes on (a color being picked: one step), or false for a change that is no step of its own (an order's
    *  state). */
@@ -156,6 +160,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
   private stage: 1 | 2 = 1;
   /** Regression trends fitted to the bars, by drawing (fitted again when the bars or its ends change). */
   private fits = new Map<string, { key: string; fit: Fit | null }>();
+  /** Volume profiles of the bars, by drawing. */
+  private profiles = new Map<string, { key: string; profile: Profile | null }>();
   private selected: string | null = null;
   private hovered: string | null = null;
   private tool: Tool = "cursor";
@@ -401,11 +407,11 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     this.redraw();
   }
   /** New style for a line, channel or rectangle; saved at once. */
-  setStyle(id: string, style: LineStyle | RectStyle | ChannelStyle) {
+  setStyle(id: string, style: LineStyle | RectStyle | ChannelStyle | VpStyle) {
     if (this.refused()) return;
     const d = this.find(id);
     if (!d || d.kind === "fib" || d.kind === "position") return;
-    (d as { style: LineStyle | RectStyle | ChannelStyle }).style = style;
+    (d as { style: LineStyle | RectStyle | ChannelStyle | VpStyle }).style = style;
     this.host.changed(this.list, `style:${id}`); // a color dragged across the picker is one step
     this.redraw();
   }
@@ -523,6 +529,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       trades: this.trades,
       active: (d) => d === this.draft || d.id === this.selected || d.id === this.hovered,
       fit: (d) => this.fitOf(d),
+      profile: (d) => this.profileOf(d),
       firstOnly: this.draft && isChannelDrawing(this.draft) && this.draft.kind !== "regression" && this.stage === 1 ? this.draft.id : null,
     });
     if (this.host.locked()) for (const g of geo) g.handles = []; // nothing to drag
@@ -547,6 +554,20 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const fit = n ? fitLine(n, (i) => bars[i].close, timeToIndex(times, d.a.t, bs), timeToIndex(times, d.b.t, bs)) : null;
     this.fits.set(d.id, { key, fit });
     return fit;
+  }
+
+  /** A volume profile of the loaded bars in its range (null: none there), made again when they or it change. */
+  private profileOf(d: VpDrawing): Profile | null {
+    const bars = this.host.bars();
+    const n = bars.length;
+    const s = d.style;
+    const last = bars[n - 1];
+    const key = n ? `${d.a.t}|${d.b.t}|${s.rows}|${s.va}|${n}|${bars[0].time}|${last.time}|${last.volume}|${last.close}` : "";
+    const known = this.profiles.get(d.id);
+    if (known && known.key === key) return known.profile;
+    const profile = n ? volumeProfile(bars, d.a.t, d.b.t, s.rows, s.va) : null;
+    this.profiles.set(d.id, { key, profile });
+    return profile;
   }
 
   /** Keep a regression trend's fit on the bars now in it (alerts and other timeframes read it). */
@@ -601,12 +622,18 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     const ft = (t: number) => this.host.fmtTime(t);
     for (const g of this.geo) {
       const d = g.d;
-      if (d.kind !== "fib" && d.kind !== "rect") {
+      if (d.kind !== "fib" && d.kind !== "rect" && d.kind !== "vp") {
         if (d.kind === "hline" || d.kind === "hray" || d.kind === "cross") price.push({ pos: g.ay, text: fp(d.a.p), color: d.style.color });
         if (d.kind === "vline" || d.kind === "cross") time.push({ pos: g.ax, text: ft(d.a.t), color: d.style.color });
       }
       if (d.id !== this.selected && d !== this.draft) continue;
-      if (isChannelDrawing(d)) {
+      if (d.kind === "vp") {
+        const v = g.vp;
+        if (v?.poc) price.push({ pos: v.poc.y, text: fp(v.poc.price), color: d.style.poc });
+        if (v?.vah) price.push({ pos: v.vah.y, text: fp(v.vah.price), color: ACCENT });
+        if (v?.val) price.push({ pos: v.val.y, text: fp(v.val.price), color: ACCENT });
+        time.push({ pos: g.ax, text: ft(d.a.t), color: ACCENT }, { pos: g.bx, text: ft(d.b.t), color: ACCENT });
+      } else if (isChannelDrawing(d)) {
         for (const k of g.ch?.marks ?? []) price.push({ pos: k.y, text: fp(k.p), color: ACCENT });
         time.push({ pos: g.ax, text: ft(d.a.t), color: ACCENT }, { pos: g.bx, text: ft(d.b.t), color: ACCENT });
       } else if (d.kind === "position") {
@@ -778,8 +805,9 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       return { id, kind, a, b, target: pt.p, capital: null, risk: ps.risk, riskMode: ps.riskMode, leverage: ps.leverage };
     }
     if (kind === "rect") return { id, kind, a, b, style: clone(this.host.styleFor(kind) as RectStyle) };
+    if (kind === "vp") return { id, kind, a, b, style: clone(this.host.styleFor(kind) as VpStyle) };
     if (isChannel(kind)) return { id, kind, a, b, c: { ...pt }, style: clone(this.host.styleFor(kind) as ChannelStyle) };
-    return { id, kind, a, b, style: clone(this.host.styleFor(kind) as LineStyle) };
+    return { id, kind: kind as LineKind, a, b, style: clone(this.host.styleFor(kind) as LineStyle) };
   }
 
   /** Placing a channel: the end of its first line follows the point (stage 1; a regression trend's end), then
@@ -1252,7 +1280,7 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
       e.preventDefault();
       this.remove(this.selected);
     } else if (e.altKey && !e.ctrlKey) {
-      const kind = e.shiftKey ? (e.code === "KeyR" ? "rect" : null) : SHORTCUTS[e.code];
+      const kind = e.shiftKey ? (e.code === "KeyR" ? "rect" : e.code === "KeyV" ? "vp" : null) : SHORTCUTS[e.code];
       if (kind) {
         e.preventDefault();
         this.setTool(kind);
@@ -1340,7 +1368,8 @@ export class DrawingLayer implements ISeriesPrimitive<Time> {
     } else if (this.tool !== "cursor") {
       const info = TOOL_INFO[this.tool];
       const shift = this.tool === "rect" ? "Shift 畫正方形" : "Shift 鎖水平、垂直或 45°";
-      if (info.points === 1) this.host.hint(`${info.name}：點一下放置，${snap}`);
+      if (this.tool === "vp") this.host.hint(this.draft ? "範圍成交量分布：點範圍終點，Esc 取消" : "範圍成交量分布：點範圍起點或拖曳");
+      else if (info.points === 1) this.host.hint(`${info.name}：點一下放置，${snap}`);
       else if (this.draft) this.host.hint(`${info.name}：點第二個點，${shift}`);
       else this.host.hint(`${info.name}：點第一個點或拖曳，${snap}`);
     } else if (this.host.locked()) {
