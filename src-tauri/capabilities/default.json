@@ -10,6 +10,7 @@
     "core:event:allow-unlisten",
     "allow-list-instruments",
     "allow-get-candles",
+    "allow-get-chips",
     "allow-set-streams",
     "allow-alert-notify",
     "allow-store-load",

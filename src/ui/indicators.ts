@@ -1,19 +1,22 @@
 // The 指標 menu in the toolbar: every indicator with its switch and its settings. On the prices: moving
 // averages, Bollinger Bands, FVG, order blocks, support and resistance. In panes of their own: RSI, MACD, KD and
-// ATR. The settings windows open from here, and from the gear in each indicator's legend.
+// ATR, and the 籌碼 from OKX (open interest, accounts long, funding). The settings windows open from here, and
+// from the gear in each indicator's legend.
 
 import type { AlertUi, IndPreset, IndSource } from "../alerts/panel.ts";
 import { indicatorAlertSection } from "../alerts/panel.ts";
 import { clone, DEFAULT_FVG, DEFAULT_OB, DEFAULT_SR, type Groups } from "../settings/model.ts";
 import type { IndKind } from "../settings/indicators.ts";
+import type { ChipKind } from "../settings/chips.ts";
 import type { Settings } from "../settings/store.ts";
 import { checkbox, el, textButton } from "./dom.ts";
 import { toggleIndPanel } from "./panels/indicators.ts";
+import { toggleChipPanel } from "./panels/chips.ts";
 import { toggleMaPanel } from "./panels/ma.ts";
 import { toggleFvgPanel, toggleObPanel, toggleSrPanel } from "./panels/zones.ts";
 import { closePopover, togglePopover } from "./popover.ts";
 
-export type MenuKind = "ma" | "fvg" | "ob" | "sr" | IndKind;
+export type MenuKind = "ma" | "fvg" | "ob" | "sr" | IndKind | ChipKind;
 
 export type IndicatorDeps = {
   settings: Settings;
@@ -34,16 +37,27 @@ const ITEMS: { kind: MenuKind; name: string; about: string }[] = [
   { kind: "macd", name: "MACD", about: "快慢均線差和訊號線" },
   { kind: "kd", name: "KD", about: "隨機指標" },
   { kind: "atr", name: "ATR", about: "平均真實波幅" },
+  { kind: "oi", name: "未平倉量", about: "合約還沒平的總量" },
+  { kind: "ls", name: "做多帳戶", about: "淨多帳戶占比" },
+  { kind: "fund", name: "資金費率", about: "多空互付的費率" },
 ];
 const GROUPS = new Set<MenuKind>(["ma", "fvg", "ob", "sr"]);
+const CHIPS = new Set<MenuKind>(["oi", "ls", "fund"]);
 
 /** Is it switched on? */
 export function isOn(kind: MenuKind, s: Settings): boolean {
+  if (CHIPS.has(kind)) return s.chips.get()[kind as ChipKind].on;
   return GROUPS.has(kind) ? s.groups.get()[kind as keyof Groups] : s.inds.get()[kind as IndKind].on;
 }
 
 /** Switch it on or off (an empty FVG / OB / support-resistance list gets its default set back). */
 export function setOn(kind: MenuKind, on: boolean, s: Settings) {
+  if (CHIPS.has(kind)) {
+    const all = s.chips.get();
+    const k = kind as ChipKind;
+    s.chips.set({ ...all, [k]: { ...all[k], on } });
+    return;
+  }
   if (GROUPS.has(kind)) {
     if (on && kind === "fvg" && !s.fvgs.get().length) s.fvgs.set([clone(DEFAULT_FVG)]);
     if (on && kind === "ob" && !s.obs.get().length) s.obs.set([clone(DEFAULT_OB)]);
@@ -83,6 +97,7 @@ export function toggleIndicatorMenu(anchor: HTMLElement, d: IndicatorDeps) {
     };
     section("主圖", ["ma", "boll", "fvg", "ob", "sr"]);
     section("副圖：各自一格", ["rsi", "macd", "kd", "atr"]);
+    section("籌碼：OKX 公開資料", ["oi", "ls", "fund"]);
     body.append(el("div", "pop-note", "圖例上的鈴鐺可以設指標提醒，例如 RSI 到 80"));
   });
 }
@@ -102,6 +117,11 @@ export function openIndicatorSettings(kind: MenuKind, anchor: HTMLElement, d: In
       return;
     case "sr":
       toggleSrPanel(anchor, s.srs, d.bar);
+      return;
+    case "oi":
+    case "ls":
+    case "fund":
+      toggleChipPanel(kind, anchor, s.chips);
       return;
     default:
       toggleIndPanel(kind, anchor, { inds: s.inds, bar: d.bar, alerts: d.alerts, sources: d.sources, preset: d.preset });

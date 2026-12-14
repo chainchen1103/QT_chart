@@ -199,7 +199,7 @@ impl Client {
         Self { http }
     }
 
-    async fn get<T: DeserializeOwned>(&self, path: &str, query: &[(&str, String)]) -> Result<T, String> {
+    pub(crate) async fn get<T: DeserializeOwned>(&self, path: &str, query: &[(&str, String)]) -> Result<T, String> {
         let mut last_err = String::from("沒有回應");
         for attempt in 0..4u64 {
             match self.http.get(format!("{REST}{path}")).query(query).send().await {

@@ -16,6 +16,7 @@ import { DrawingLayer } from "../drawings/layer.ts";
 import { Overlays } from "../indicators/overlays.ts";
 import { fmtSig, maSpec, specFor } from "../indicators/specs.ts";
 import { legendButton, Studies } from "../indicators/studies.ts";
+import { Chips } from "../indicators/chips.ts";
 import type { IndKind } from "../settings/indicators.ts";
 import { openIndicatorSettings, type IndicatorDeps } from "../ui/indicators.ts";
 import { PineHost } from "../indicators/pine/host.ts";
@@ -88,6 +89,7 @@ export class ChartPane {
   private readonly overlays: Overlays;
   /** Bollinger Bands, and RSI, MACD, KD, ATR in their panes. */
   private readonly studies: Studies;
+  private readonly chips: Chips;
   private readonly scaleLabels: ScaleLabelLayer;
   private readonly alertLayer: AlertLayer;
   private readonly legend: Legend;
@@ -159,7 +161,10 @@ export class ChartPane {
       changed: () => {
         if (!this.hovering) this.legend.render();
       },
-      refreshed: (full) => this.studies.refresh(full),
+      refreshed: (full) => {
+        this.studies.refresh(full);
+        this.chips.refresh(full);
+      },
       space,
       textSize,
     });
@@ -189,6 +194,19 @@ export class ChartPane {
         return src ? shared.alerts.indicatorLevels(feed.instId, src.spec, src.tf) : [];
       },
       bell: (kind, at) => indicatorAlertDialog(at, this.alertUi, this.indicatorSources(kind), this.indicatorPreset(kind)),
+      gear: (kind, at) => openIndicatorSettings(kind, at, indDeps),
+      moved: () => this.legend.render(),
+    });
+
+    this.chips = new Chips({
+      chart,
+      paneBox: this.el,
+      settings: () => settings.chips.get(),
+      instId: () => feed.instId,
+      bar: () => feed.bar,
+      barSec: () => feed.tf.sec,
+      times: () => feed.times,
+      toChartTime,
       gear: (kind, at) => openIndicatorSettings(kind, at, indDeps),
       moved: () => this.legend.render(),
     });
@@ -363,6 +381,7 @@ export class ChartPane {
       legendBox,
       (i, box) => {
         this.studies.legend(i, box);
+        this.chips.legend(i);
         this.pine.legend(i, box);
       },
       // the moving averages' line: a new alert on one of them, their settings
@@ -400,6 +419,7 @@ export class ChartPane {
       settings.obs.watch(() => this.overlays.refresh(true)),
       settings.srs.watch(() => this.overlays.refresh(true)),
       settings.inds.watch(() => this.overlays.refresh(true)),
+      settings.chips.watch(() => this.overlays.refresh(true)),
       settings.labels.watch(() => this.applyLabels()),
       settings.appearance.watch(() => this.applyAppearance()),
       settings.fib.watch(() => this.drawings.refresh()),
@@ -481,6 +501,7 @@ export class ChartPane {
     this.replay.destroy();
     this.overlays.destroy();
     this.studies.destroy();
+    this.chips.destroy();
     this.pine.destroy();
     this.drawings.destroy();
     const { candles } = this.view;

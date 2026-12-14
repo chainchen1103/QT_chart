@@ -2,6 +2,7 @@
 const COMMANDS: &[&str] = &[
     "list_instruments",
     "get_candles",
+    "get_chips",
     "set_streams",
     "alert_notify",
     "store_load",

@@ -37,6 +37,14 @@ export const listInstruments = () => invoke<Instrument[]>("list_instruments");
 export const getCandles = (instId: string, bar: string, before: number | null, count: number) =>
   invoke<Candle[]>("get_candles", { instId, bar, before, count });
 
+/** 籌碼 from OKX (src-tauri/src/chips.rs): open interest ("oi": value in coins, usd in dollars), the long / short
+ *  account ratio ("ls"), on an OKX statistics period; settled funding rates ("funding", no period). One page,
+ *  oldest first: the newest rows, or with `end` (UTC ms) the rows before it. Times in UTC seconds. */
+export type ChipName = "oi" | "ls" | "funding";
+export type ChipRow = { time: number; value: number; usd?: number };
+export const getChips = (instId: string, kind: ChipName, period: string, end: number | null) =>
+  invoke<ChipRow[]>("get_chips", { instId, kind, period, end });
+
 /** Opens https://www.tradingview.com/ in the default browser (credit for the chart library). */
 export const openTradingView = () => invoke<void>("open_tradingview");
 /** 清除所有資料: everything saved on this computer is deleted, then the app starts again (`fresh`: what the

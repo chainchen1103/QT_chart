@@ -3,6 +3,7 @@
 //! (build.rs declares them; anything else is refused).
 
 mod bars;
+mod chips;
 mod mcp;
 mod okx;
 mod prefs;
@@ -31,6 +32,8 @@ struct AppState {
     trader: Trader,
     /// Following the OKX account (sync.rs).
     sync: sync::Syncer,
+    /// Paces the 籌碼 requests of every chart (chips.rs).
+    chips: chips::Chips,
 }
 
 fn check(inst_id: &str, bar: &str) -> Result<(), String> {
@@ -70,6 +73,24 @@ async fn get_candles(
         out.drain(..out.len() - count);
     }
     Ok(out)
+}
+
+/// 籌碼 for the panes under the chart: one page, oldest first. `kind`: "oi" (open interest), "ls" (long / short
+/// account ratio) on an OKX statistics `period`, or "funding" (settled rates; no period). Without `end`: the newest
+/// rows; with it (UTC ms): the rows before that time.
+#[tauri::command]
+async fn get_chips(
+    state: State<'_, AppState>,
+    inst_id: String,
+    kind: String,
+    period: String,
+    end: Option<i64>,
+) -> Result<Vec<chips::Point>, String> {
+    let k = chips::Kind::parse(&kind).ok_or_else(|| format!("不支援的籌碼資料：{kind}"))?;
+    if !okx::valid_inst(&inst_id) || (k != chips::Kind::Funding && !chips::valid_period(&period)) {
+        return Err(format!("不支援的商品或週期：{inst_id} {period}"));
+    }
+    state.chips.get(&state.client, &inst_id, k, &period, end).await
 }
 
 /// Live candles ("candle" events) for exactly these symbols and timeframes: the charts on screen, the
@@ -294,7 +315,7 @@ pub fn run() {
             // outside the store folder: the page can't read it back
             let trader = Trader::new(data_dir.join("okx-api.bin"));
             let prefs = prefs::load(&config_dir);
-            app.manage(AppState { client: Client::new(), live: Live::default(), config_dir, store, trader, sync: sync::Syncer::default() });
+            app.manage(AppState { client: Client::new(), live: Live::default(), config_dir, store, trader, sync: sync::Syncer::default(), chips: chips::Chips::default() });
             app.manage(mcp::Mcp::default());
             window::create(app.handle(), prefs)?;
             toast::init(app.handle());
@@ -303,6 +324,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_instruments,
             get_candles,
+            get_chips,
             set_streams,
             alert_notify,
             store_load,
